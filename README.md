@@ -1,8 +1,10 @@
-# Proyecto SCV: control lateral NMPC para un Formula Student Driverless
+# Proyecto SCV: control NMPC de dirección y velocidad para un Formula Student Driverless
 
 Proyecto individual de **Sistemas de Control de Vehículos** (Universidad de Málaga, curso 2026-2027).
 
 El sistema sigue el esquema de la práctica 5. Todos los bloques son los del profesor salvo el **control lateral**, en el que el Pure Pursuit de la P4 se sustituye por un **controlador predictivo no lineal (NMPC)** con la misma interfaz.
+
+A diferencia del Pure Pursuit, el NMPC no decide solo el volante: calcula a la vez el **volante y la fuerza longitudinal**, así que también puede controlar la velocidad. En qué pruebas se usa su fuerza y en cuáles la del control longitudinal del profesor se explica en [Quién decide la fuerza](#quién-decide-la-fuerza).
 
 ```
 sensores → estimadorEstado → controlLongitudinal → controlLateral → frenadoEmergencia → pasoDinamico
@@ -15,12 +17,26 @@ sensores → estimadorEstado → controlLongitudinal → controlLateral → fren
 | Mediciones | `sensores.m` | `med = sensores(z, u, p, k)` | P5 (profesor) |
 | Estimación del estado | `estimadorEstado.m` | `[est, mem] = estimadorEstado(med, u, p, mem, dt)` | P5 (profesor) |
 | Control longitudinal | `controlLongitudinal.m` | `[Fx, mem] = controlLongitudinal(est, ref, p, mem)` | P3/P5 (profesor) |
-| **Control lateral** | `controlLateral.m` | `[delta, mem] = controlLateral(est, path, p, mem)` | **NMPC propio** |
+| **Control lateral** (y fuerza) | `controlLateral.m` | `[delta, mem] = controlLateral(est, path, p, mem)` | **NMPC propio**; la fuerza que calcula queda en `mem.Fx` |
 | Emergencia | `frenadoEmergencia.m` | `[stop, mem] = frenadoEmergencia(est, obst, p, mem)` | P5 (profesor) |
 | Modelo | `pasoDinamico.m` | `z_next = pasoDinamico(z, u, p, dt)` | P2/P5 (profesor) |
 | Parámetros | `parametros.m` | `p = parametros()` | P5 (profesor) |
 
 Las subfunciones del NMPC están en `nmpc/`. `controlLateral` añade esa carpeta al path la primera vez que se llama, así que basta con tener en el path la carpeta principal.
+
+### Quién decide la fuerza
+
+`controlLongitudinal.m` no se ha modificado y se ejecuta en cada paso. Lo que cambia según la prueba es qué fuerza se aplica al coche (opción `modoFx` de `simulacion/simularCompeticion.m`):
+
+| Pruebas | Volante | Fuerza aplicada |
+|---|---|---|
+| Skidpad, autocross, trackdrive | NMPC | **NMPC**, siguiendo su perfil de velocidad. La de `controlLongitudinal` se calcula pero no se aplica |
+| Aceleración, ADAS seguimiento, ADAS emergencia | NMPC | **`controlLongitudinal`** (ACC del profesor). El NMPC la recibe, la usa para predecir y solo optimiza el volante |
+| Pure Pursuit (todas) | Pure Pursuit | `controlLongitudinal` con velocidad objetivo fija |
+
+La frenada de emergencia tiene prioridad sobre las dos fuerzas en todos los casos.
+
+Es una decisión de diseño: para tomar las curvas cerca del límite de adherencia, el volante y la velocidad tienen que decidirse juntos, porque el agarre que se usa para girar no se puede usar para frenar o acelerar. En las pruebas de ADAS se deja la fuerza al ACC porque lo que se evalúa es el control longitudinal (distancia al líder, frenada ante un obstáculo), y el NMPC no tiene en cuenta otros vehículos.
 
 ## Requisitos
 
@@ -83,7 +99,7 @@ El coste penaliza el error lateral, el de orientación, el de velocidad respecto
 
 ## Resultados
 
-Simulación con la planta del profesor, sensores con ruido y el EKF de la P5. Pure Pursuit va a 10,87 m/s, la velocidad máxima que la P4 da para mantener el error lateral por debajo de 1 m.
+Simulación con la planta del profesor, sensores con ruido y el EKF de la P5. Pure Pursuit va a 10,87 m/s, la velocidad máxima que la P4 da para mantener el error lateral por debajo de 1 m. Con el NMPC, en skidpad, autocross y trackdrive la velocidad la decide el propio NMPC; en aceleración y en las pruebas de ADAS, el control longitudinal del profesor (ver [Quién decide la fuerza](#quién-decide-la-fuerza)).
 
 | Prueba | Pure Pursuit (P4) | NMPC |
 |---|---|---|
@@ -110,7 +126,7 @@ Proyecto SCV/
   controlLongitudinal.m
   frenadoEmergencia.m
   pasoDinamico.m
-  controlLateral.m          NMPC (punto de entrada)
+  controlLateral.m          NMPC: volante y fuerza (punto de entrada)
   nmpc/                     subfunciones del NMPC
     nmpcResolver.m            SQP de Gauss-Newton
     nmpcDinamica.m            modelo de predicción en coordenadas de Frenet
@@ -127,7 +143,6 @@ Proyecto SCV/
     parametrosPlanta.m        datos propios de este modelo
   simulacion/
     pruebas_SCV.mlx         pruebas del sistema completo
-    pruebas_SCV.m           el mismo script en texto plano
     simularCompeticion.m    bucle de la P5 con los seis bloques
     pistasSCV.m             pistas de las pruebas
     controlLateralPP.m      Pure Pursuit de la P4 (solo para comparar)
